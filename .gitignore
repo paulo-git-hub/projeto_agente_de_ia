@@ -1,0 +1,23 @@
+# Variáveis de ambiente e segredos
+.env
+**/.env
+!.env.example
+!**/.env.example
+
+# Python / Ambientes virtuais
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+.venv/
+venv/
+env/
+dist/
+build/
+*.egg-info/
+
+# Sistema / Artefatos locais
+.DS_Store
+Thumbs.db
+*.pdf
