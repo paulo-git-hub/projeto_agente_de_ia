@@ -144,7 +144,7 @@ def test_integracao_real_consultar_assinatura() -> None:
     assert ativa["sucesso"] is True
     assert ativa["elegivel_para_creditos"] is True
     assert ativa["assinatura"]["id"] == 10
-    assert ativa["assinatura"]["saldo_creditos_api"] == 1200
+    assert ativa["assinatura"]["saldo_creditos_api"] >= 1200
 
     inativa = consultar_assinatura.invoke({"empresa_id": 2})
     assert inativa["sucesso"] is True
@@ -166,9 +166,12 @@ def test_integracao_real_incluir_creditos_e_bloqueio_inativa() -> None:
     assert bloqueada["status_inclusao"] == "NEGADO_REGRA_NEGOCIO"
     assert bloqueada["codigo_http"] == 422
 
+    antes = consultar_assinatura.invoke({"empresa_id": 1})
+    saldo_antes = antes["assinatura"]["saldo_creditos_api"]
+
     incluida = incluir_creditos.invoke(
         {"assinatura_id": 10, "quantidade": 300, "motivo": "Teste integracao tools"}
     )
     assert incluida["sucesso"] is True
     assert incluida["status_inclusao"] == "CREDITOS_INCLUIDOS"
-    assert incluida["novo_saldo"] == 1500
+    assert incluida["novo_saldo"] == saldo_antes + 300

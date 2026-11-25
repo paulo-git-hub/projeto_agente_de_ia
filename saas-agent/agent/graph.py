@@ -45,12 +45,12 @@ def get_max_iteracoes() -> int:
 
 def get_recursion_limit() -> int:
     """Retorna o recursion_limit configurado para o LangGraph."""
-    raw = os.getenv("RECURSION_LIMIT", "15").strip()
+    raw = os.getenv("RECURSION_LIMIT", "25").strip()
     try:
         valor = int(raw)
-        return valor if valor >= 5 else 15
+        return valor if valor >= 5 else 25
     except ValueError:
-        return 15
+        return 25
 
 
 def criar_llm() -> ChatGroq:
@@ -431,30 +431,46 @@ def compilar_grafo(llm: Any | None = None):
             }
 
         mensagens = [get_system_message()] + list(state["messages"])
-        try:
-            resposta = llm_com_tools.invoke(mensagens)
-        except Exception as exc:
-            creditos_sol = state.get("creditos_solicitados")
-            if creditos_sol is not None and (
-                creditos_sol <= 0 or creditos_sol > LIMITE_MAXIMO_CREDITOS
-            ):
-                motivo = (
-                    f"Operação recusada: a quantidade solicitada ({creditos_sol}) viola o "
-                    f"limite permitido (entre 1 e {LIMITE_MAXIMO_CREDITOS} créditos)."
-                )
-                return {
-                    "messages": [AIMessage(content=motivo)],
-                    "iteracoes": iteracao_atual + 1,
-                    "status_operacao": "NEGADO_REGRA_NEGOCIO",
-                    "motivo_bloqueio": motivo,
-                }
+        resposta: Any = None
+        ultimo_erro: Exception | None = None
 
-            motivo = f"Falha de integração com o provedor de LLM: {exc}"
+        for tentativa in range(3):
+            try:
+                resposta = llm_com_tools.invoke(mensagens)
+                ultimo_erro = None
+                break
+            except Exception as exc:
+                ultimo_erro = exc
+                erro_txt = str(exc).lower()
+                creditos_sol = state.get("creditos_solicitados")
+                if creditos_sol is not None and (
+                    creditos_sol <= 0 or creditos_sol > LIMITE_MAXIMO_CREDITOS
+                ):
+                    motivo = (
+                        f"Operação recusada: a quantidade solicitada ({creditos_sol}) viola o "
+                        f"limite permitido (entre 1 e {LIMITE_MAXIMO_CREDITOS} créditos)."
+                    )
+                    return {
+                        "messages": [AIMessage(content=motivo)],
+                        "iteracoes": iteracao_atual + 1,
+                        "status_operacao": "NEGADO_REGRA_NEGOCIO",
+                        "motivo_bloqueio": motivo,
+                    }
+
+                if (
+                    tentativa < 2
+                    and ("output_parse_failed" in erro_txt or "tool_use_failed" in erro_txt)
+                ):
+                    continue
+                break
+
+        if ultimo_erro is not None:
+            motivo = f"Falha de integração com o provedor de LLM: {ultimo_erro}"
             return {
                 "messages": [AIMessage(content=motivo)],
                 "iteracoes": iteracao_atual + 1,
                 "status_operacao": "ERRO_INTEGRACAO",
-                "motivo_bloqueio": str(exc),
+                "motivo_bloqueio": str(ultimo_erro),
             }
 
         return {
