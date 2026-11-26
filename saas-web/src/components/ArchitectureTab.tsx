@@ -33,7 +33,7 @@ const RUBRICA_SCTEC: Array<{
     numero: 3,
     criterio: "Vídeo de apresentação e demonstração prática (até 5 min)",
     comoAtendido:
-      "ROTEIRO_VIDEO.md cronometrado cobrindo arquitetura, limites e execução ao vivo via Interface Web (:5173) e Swagger (:8001/docs).",
+      "Demonstração objetiva cobrindo contexto, arquitetura, limites e execução ao vivo via Interface Web (:5173) e Swagger (:8001/docs).",
   },
   {
     numero: 4,
