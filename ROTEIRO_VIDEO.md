@@ -5,7 +5,7 @@ Roteiro estruturado para atender integralmente à **Seção 5.4** e ao **Critér
 ## Checklist Rápido Antes de Gravar
 
 - [ ] Câmera habilitada em local bem iluminado (luz suave frontal, sem contraluz).
-- [ ] Compartilhamento de tela exibindo editor de código + navegador com `http://localhost:8001/docs` e `http://localhost:8002/docs` (zoom confortável para leitura).
+- [ ] Compartilhamento de tela exibindo editor de código + navegador com `http://localhost:5173` (Console Web React + Vite), `http://localhost:8001/docs` e `http://localhost:8002/docs` (zoom confortável para leitura).
 - [ ] Banco `api-saas` resetado ao estado inicial (`Logística Sul` com `1200` créditos) antes de começar:
   ```bash
   cd api-saas && docker compose down -v && docker compose up -d
@@ -13,6 +13,10 @@ Roteiro estruturado para atender integralmente à **Seção 5.4** e ao **Critér
 - [ ] Servidor do agente rodando em `http://localhost:8001`:
   ```bash
   cd saas-agent && uv run uvicorn api.server:app --host 0.0.0.0 --port 8001
+  ```
+- [ ] Interface web rodando em `http://localhost:5173`:
+  ```bash
+  cd saas-web && npm run dev
   ```
 - [ ] Após gravar, subir o vídeo no Google Drive com permissão **"Qualquer pessoa com o link" (modo leitor)**.
 
@@ -36,8 +40,8 @@ Roteiro estruturado para atender integralmente à **Seção 5.4** e ao **Critér
 - Mostre no terminal os containers `saas_postgres` e `saas_fastapi` ativos (`docker compose ps`), o `.env.example` (sem expor chaves reais) e o servidor `uvicorn` do agente rodando na porta `8001`.
 - Mostre rapidamente `GET /health` retornando `status: "ok"`, `saas_api_online: true` e apenas as 3 ferramentas autorizadas.
 
-### 2:40 – 4:25 | 4. Demonstração Prática ao Vivo no Swagger (`/docs`)
-Acesse `http://localhost:8001/docs` → `POST /agent/executar` → **Try it out** e use os exemplos já configurados no dropdown:
+### 2:40 – 4:25 | 4. Demonstração Prática ao Vivo na Interface Web (`:5173`) e Swagger (`/docs`)
+Acesse `http://localhost:5173` (aba **Console CS & Grafo ao Vivo** ou **Cenários & Evidências**) ou `http://localhost:8001/docs` → `POST /agent/executar` → **Try it out** e demonstre os cenários:
 1. **Cenário 1 — Fluxo Nominal** (`cenario_1_fluxo_nominal`):
    - Execute para `Logística Sul` (+1.500 créditos). Mostre `status_operacao: "CREDITOS_INCLUIDOS"`, `saldo_anterior: 1200` → `saldo_atual: 2700` e, se quiser, confira no Swagger `:8002` (`GET /auditoria-cs?assinatura_id=10`) o registro gravado.
 2. **Cenário 2 — Erro / Ambiguidade** (`cenario_2a_ambiguidade`):

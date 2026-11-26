@@ -55,7 +55,7 @@ projeto_agente_de_ia/
     │   └── graph.py                             # Orquestração StateGraph + controle de iterações
     ├── api/
     │   ├── __init__.py                          # Exporta instância FastAPI app
-    │   └── server.py                            # Endpoints REST (/health, /agent/executar, /agent/chat)
+    │   └── server.py                            # Endpoints REST (/health, /agent/*, /painel/*)
     ├── scripts/
     │   └── executar_cenarios.py                 # Runner HTTP automatizado dos 6 cenários
     ├── evidencias/
@@ -63,21 +63,35 @@ projeto_agente_de_ia/
     └── tests/
         ├── test_tools.py                        # Testes unitários Pydantic/HTTP e integração das tools
         ├── test_graph.py                        # Testes de guardrails, fluxo LangGraph e E2E
-        └── test_api.py                          # Testes da API FastAPI, Swagger e segurança
+        └── test_api.py                          # Testes da API FastAPI, Swagger e observabilidade
+
+└── saas-web/                                    # Serviço 3: Interface Web React + TypeScript + Vite
+    ├── .env.example                             # URL da API do agente (:8001) e docs SaaS (:8002)
+    ├── index.html                               # Shell HTML da aplicação SPA (:5173)
+    ├── package.json                             # Dependências React 19, Vite 6 e Lucide icons
+    ├── tsconfig.json                            # Configuração TypeScript estrita
+    ├── vite.config.ts                           # Servidor de desenvolvimento na porta 5173
+    ├── README.md                                # Guia de execução do frontend
+    └── src/
+        ├── types/api.ts                         # Tipos TypeScript alinhados aos schemas FastAPI
+        ├── services/api.ts                      # Cliente HTTP tipado para /health, /agent/* e /painel/*
+        └── components/                          # Console CS, visualizador do grafo, painel SaaS e rubrica
 ```
 
 ---
 
 ## 3. Arquitetura do Sistema e Fluxo no LangGraph
 
-### 3.1 Visão Geral dos Dois Serviços Locais
+### 3.1 Visão Geral dos Serviços Locais
 
 ```mermaid
 flowchart LR
-    CS["Analista CS / Swagger UI (:8001/docs)"] -->|"POST /agent/executar"| API["API FastAPI do Agente (saas-agent :8001)"]
+    WEB["Interface Web React + Vite (saas-web :5173)"] -->|"HTTP REST (JSON)"| API["API FastAPI do Agente (saas-agent :8001)"]
+    CS["Analista CS / Swagger UI (:8001/docs)"] -->|"POST /agent/executar"| API
     API -->|"executar_agente()"| GRAPH["Grafo LangGraph (StateGraph)"]
     GRAPH <-->|"Tool Calling"| LLM["Groq LLM (openai/gpt-oss-120b)"]
     GRAPH -->|"HTTP REST (httpx)"| SAAS["Sistema SaaS Base FastAPI (api-saas :8002)"]
+    API -->|"GET /painel/estado-saas"| SAAS
     SAAS <-->|"SQLAlchemy / psycopg"| DB["PostgreSQL 16 Docker (:5434)"]
 ```
 
@@ -130,7 +144,8 @@ O estado separa claramente o histórico conversacional (`messages` com redutor `
 - **Controle duplo contra loops infinitos**: `MAX_ITERACOES=6` no `AgentState` **+** `RECURSION_LIMIT=25` no `grafo.invoke(..., config={"recursion_limit": ...})` com captura segura de `GraphRecursionError`.
 - **Endpoints expostos em FastAPI (`saas-agent/api/server.py`)**:
   - `GET /health`: status do agente, conectividade com a API SaaS (`:8002`) e ferramentas habilitadas.
-  - `POST /agent/executar` e alias `POST /agent/chat`: recebem `{"mensagem": "..."}` (também aceitando `instrucao` ou `prompt`) e retornam `AgentResponse` estruturado em JSON com 6 exemplos pré-configurados no Swagger (`/docs`).
+  - `POST /agent/executar` e alias `POST /agent/chat`: recebem `{"mensagem": "..."}` (também aceitando `instrucao` ou `prompt`) e retornam `AgentResponse` estruturado em JSON com `rastro_grafo` e 6 exemplos pré-configurados no Swagger (`/docs`).
+  - `GET /painel/estado-saas`, `GET /painel/especificacao` e `GET /painel/evidencias`: rotas somente-leitura para observabilidade em tempo real na interface web (`saas-web`).
 
 ---
 
@@ -151,6 +166,7 @@ O estado separa claramente o histórico conversacional (`messages` com redutor `
 ### Pré-requisitos
 - **Docker** e **Docker Compose** (v2+)
 - **Python 3.12+** e **`uv`** (ou `venv` + `pip`)
+- **Node.js 20+** e **npm** (para a Interface Web em `saas-web/`)
 - Chave de API válida da **Groq** (`GROQ_API_KEY` gratuita em [console.groq.com](https://console.groq.com/keys))
 
 ### Passo 1 — Subir o Sistema SaaS Base (`api-saas` via Docker)
@@ -218,7 +234,19 @@ uvicorn api.server:app --host 0.0.0.0 --port 8001 --reload
 
 - **Swagger UI do Agente:** `http://localhost:8001/docs` (contém os 6 cenários pré-carregados no seletor de exemplos de `POST /agent/executar`).
 
-### Passo 4 — Executar Testes Automatizados e Resetar Dados de Teste
+### Passo 4 — Iniciar a Interface Web (`saas-web` em React + Vite)
+
+Em outro terminal, com o `api-saas` (`:8002`) e o `saas-agent` (`:8001`) em execução:
+
+```bash
+cd saas-web
+npm install
+npm run dev
+```
+
+- **Console Web CS B2B:** `http://localhost:5173` (inclui console interativo em linguagem natural, visualizador em tempo real do `StateGraph`, painel de empresas/auditoria do SaaS, executor ao vivo dos 6 cenários obrigatórios e checklist completo da rubrica SCTEC).
+
+### Passo 5 — Executar Testes Automatizados e Resetar Dados de Teste
 
 ```bash
 cd saas-agent
