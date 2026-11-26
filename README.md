@@ -27,7 +27,6 @@ projeto_agente_de_ia/
 ├── .gitattributes                               # Normalização LF para scripts shell e fontes Python
 ├── .gitignore                                   # Proteção de .env, .venv, caches e PDFs locais
 ├── README.md                                    # Documentação principal e evidências dos testes
-├── ROTEIRO_VIDEO.md                             # Roteiro cronometrado (até 5 min) para apresentação
 ├── setup.py                                     # Script utilitário de scaffolding do saas-agent
 ├── start-system.py                              # Script único (Bash/PowerShell) para subir os 3 serviços
 ├── stop-system.py                               # Script único (Bash/PowerShell) para encerrar o sistema
@@ -616,7 +615,6 @@ Todas as respostas abaixo foram capturadas via requisições HTTP reais (`POST h
 
 ---
 
-## 8. Roteiro de Apresentação e Observação Institucional
+## 8. Observação Institucional
 
-- O roteiro cronometrado completo (até 5 minutos) para gravação do vídeo avaliativo está disponível em [`ROTEIRO_VIDEO.md`](ROTEIRO_VIDEO.md).
 - **Observação institucional (GitHub privado):** caso o repositório seja mantido em modo privado conforme orientação da turma, adicionar `fiesc-junior-prado` e `lab365-operacao` como colaboradores antes da entrega no AVA.
