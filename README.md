@@ -177,7 +177,7 @@ Com o `saas-agent/.env` já configurado e o Docker em execução, você pode sub
 
 **PowerShell (Windows):**
 ```powershell
-# Iniciar todos os serviços (use --reset-db para restaurar o seed inicial)
+# Iniciar todos os serviços (restaura automaticamente o seed inicial do PostgreSQL)
 python .\start-system.py
 
 # Encerrar servidores locais e containers Docker
@@ -193,7 +193,7 @@ python .\stop-system.py
 ./stop-system.py
 ```
 
-> Opções úteis: `start-system.py --reset-db` (reinicia o PostgreSQL com os saldos iniciais), `stop-system.py --keep-docker` (para apenas `:8001` e `:5173`) e `stop-system.py -v` (remove também o volume do PostgreSQL).
+> Opções úteis: `start-system.py --keep-db` (preserva os dados atuais do PostgreSQL sem resetar), `stop-system.py --keep-docker` (para apenas `:8001` e `:5173`) e `stop-system.py -v` (remove também o volume do PostgreSQL).
 
 ### Passo 1 — Subir o Sistema SaaS Base (`api-saas` via Docker)
 
