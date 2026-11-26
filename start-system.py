@@ -271,12 +271,21 @@ def _registrar_pids(agent_pid: int | None, web_pid: int | None) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Inicia os containers Docker (api-saas), API FastAPI (saas-agent) e Interface Web (saas-web)."
+        description=(
+            "Inicia os containers Docker (api-saas, resetando o banco ao seed inicial por padrão), "
+            "API FastAPI (saas-agent) e Interface Web (saas-web)."
+        )
     )
-    parser.add_argument(
+    db_group = parser.add_mutually_exclusive_group()
+    db_group.add_argument(
+        "--keep-db",
+        action="store_true",
+        help="Preserva os dados atuais do PostgreSQL sem executar 'docker compose down -v'.",
+    )
+    db_group.add_argument(
         "--reset-db",
         action="store_true",
-        help="Reseta o banco PostgreSQL do api-saas (docker compose down -v) antes de iniciar.",
+        help="Comportamento padrão: reseta o banco PostgreSQL (docker compose down -v) antes de iniciar.",
     )
     parser.add_argument(
         "--skip-install",
@@ -286,7 +295,7 @@ def main() -> int:
     args = parser.parse_args()
 
     try:
-        _subir_docker(reset_db=args.reset_db)
+        _subir_docker(reset_db=not args.keep_db)
         agent_pid = _subir_agente(skip_install=args.skip_install)
         web_pid = _subir_web(skip_install=args.skip_install)
         _registrar_pids(agent_pid, web_pid)
