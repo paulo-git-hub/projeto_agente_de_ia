@@ -29,6 +29,8 @@ projeto_agente_de_ia/
 ├── README.md                                    # Documentação principal e evidências dos testes
 ├── ROTEIRO_VIDEO.md                             # Roteiro cronometrado (até 5 min) para apresentação
 ├── setup.py                                     # Script utilitário de scaffolding do saas-agent
+├── start-system.py                              # Script único (Bash/PowerShell) para subir os 3 serviços
+├── stop-system.py                               # Script único (Bash/PowerShell) para encerrar o sistema
 │
 ├── api-saas/                                    # Serviço 1: Sistema SaaS Base (Docker)
 │   ├── alembic/versions/001_init_and_seed.py    # DDL inicial e carga de dados (seed)
@@ -168,6 +170,30 @@ O estado separa claramente o histórico conversacional (`messages` com redutor `
 - **Python 3.12+** e **`uv`** (ou `venv` + `pip`)
 - **Node.js 20+** e **npm** (para a Interface Web em `saas-web/`)
 - Chave de API válida da **Groq** (`GROQ_API_KEY` gratuita em [console.groq.com](https://console.groq.com/keys))
+
+### Execução Automatizada (1 Comando — PowerShell e Bash)
+
+Com o `saas-agent/.env` já configurado e o Docker em execução, você pode subir ou encerrar toda a pilha (`api-saas :8002`, `saas-agent :8001` e `saas-web :5173`) com os scripts na raiz do repositório:
+
+**PowerShell (Windows):**
+```powershell
+# Iniciar todos os serviços (use --reset-db para restaurar o seed inicial)
+python .\start-system.py
+
+# Encerrar servidores locais e containers Docker
+python .\stop-system.py
+```
+
+**Bash (Git Bash / WSL / Linux / macOS):**
+```bash
+# Iniciar todos os serviços (ou: python start-system.py)
+./start-system.py
+
+# Encerrar servidores locais e containers Docker (ou: python stop-system.py)
+./stop-system.py
+```
+
+> Opções úteis: `start-system.py --reset-db` (reinicia o PostgreSQL com os saldos iniciais), `stop-system.py --keep-docker` (para apenas `:8001` e `:5173`) e `stop-system.py -v` (remove também o volume do PostgreSQL).
 
 ### Passo 1 — Subir o Sistema SaaS Base (`api-saas` via Docker)
 
