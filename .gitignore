@@ -21,8 +21,13 @@ build/
 .DS_Store
 Thumbs.db
 *.pdf
-ROTEIRO_VIDEO.*
+ROTEIRO*
+APRESENTACAO*
+guia_apresentacao_video*
+storyboard_interativo*
+prints/
 .runtime/
+start-ttyd.sh
 
 # Node / Frontend (saas-web)
 node_modules/

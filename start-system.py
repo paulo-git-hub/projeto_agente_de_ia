@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+
 """Inicia todos os serviços do projeto (Docker api-saas, API FastAPI e Frontend Vite).
 
 Compatível com PowerShell (Windows) e Bash (Git Bash, WSL, Linux e macOS),
@@ -304,14 +305,14 @@ def main() -> int:
         return 1
 
     print(
-        "\n============================================================\n"
+        "\n============================================================================\n"
         " Sistema CS B2B iniciado com sucesso!\n"
         " - Interface Web (Console CS): http://localhost:5173\n"
         " - Swagger API do Agente     : http://localhost:8001/docs\n"
         " - Swagger API SaaS Base     : http://localhost:8002/docs\n"
         f" - Logs em                   : {RUNTIME_DIR}\n"
         " - Para encerrar tudo        : python stop-system.py (ou ./stop-system.py)\n"
-        "============================================================",
+        "==============================================================================",
         flush=True,
     )
     return 0
