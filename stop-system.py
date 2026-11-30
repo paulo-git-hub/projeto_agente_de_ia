@@ -8,8 +8,10 @@ utilizando apenas a biblioteca padrão do Python 3.
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import os
+import platform
 import re
 import shutil
 import signal
@@ -40,10 +42,39 @@ def _erro(msg: str) -> None:
     print(f"[stop-system] ERRO: {msg}", file=sys.stderr, flush=True)
 
 
+@functools.lru_cache(maxsize=1)
+def _is_wsl() -> bool:
+    if os.name == "nt":
+        return False
+    if "microsoft" in platform.release().lower():
+        return True
+    try:
+        return "microsoft" in Path("/proc/version").read_text(
+            encoding="utf-8", errors="ignore"
+        ).lower()
+    except OSError:
+        return False
+
+
+@functools.lru_cache(maxsize=None)
+def _bin_windows_no_wsl(nome_exe: str) -> str | None:
+    if not _is_wsl():
+        return None
+    for pasta in (Path("/mnt/c/Windows/System32"), Path("/mnt/c/WINDOWS/system32")):
+        candidato = pasta / nome_exe
+        if candidato.exists():
+            return str(candidato)
+    return shutil.which(nome_exe)
+
+
 def _porta_aberta(porta: int, host: str = "127.0.0.1") -> bool:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
         sock.settimeout(0.4)
-        return sock.connect_ex((host, porta)) == 0
+        if sock.connect_ex((host, porta)) == 0:
+            return True
+    if _is_wsl():
+        return bool(_pids_por_porta_windows((porta,)))
+    return False
 
 
 def _encerrar_pid(pid: int) -> bool:
@@ -59,13 +90,32 @@ def _encerrar_pid(pid: int) -> bool:
         )
         return res.returncode == 0
 
+    encerrado_win = False
+    if _is_wsl():
+        taskkill_exe = _bin_windows_no_wsl("taskkill.exe")
+        taskkill_prefix: list[str] | None = (
+            [taskkill_exe] if taskkill_exe else None
+        )
+        if taskkill_prefix is None:
+            cmd_exe = _bin_windows_no_wsl("cmd.exe")
+            if cmd_exe:
+                taskkill_prefix = [cmd_exe, "/c", "taskkill"]
+        if taskkill_prefix:
+            res = subprocess.run(
+                taskkill_prefix + ["/PID", str(pid), "/T", "/F"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+            )
+            encerrado_win = res.returncode == 0
+
     try:
         os.killpg(pid, signal.SIGTERM)
     except OSError:
         try:
             os.kill(pid, signal.SIGTERM)
         except OSError:
-            return False
+            return encerrado_win
 
     deadline = time.monotonic() + 4.0
     while time.monotonic() < deadline:
@@ -87,8 +137,23 @@ def _encerrar_pid(pid: int) -> bool:
 
 def _pids_por_porta_windows(portas: tuple[int, ...]) -> set[int]:
     pids: set[int] = set()
+    netstat_cmd: list[str] | None = None
+    if os.name == "nt":
+        netstat_cmd = ["netstat", "-ano", "-p", "tcp"]
+    elif _is_wsl():
+        netstat_exe = _bin_windows_no_wsl("netstat.exe")
+        if netstat_exe:
+            netstat_cmd = [netstat_exe, "-ano", "-p", "tcp"]
+        else:
+            cmd_exe = _bin_windows_no_wsl("cmd.exe")
+            if cmd_exe:
+                netstat_cmd = [cmd_exe, "/c", "netstat", "-ano", "-p", "tcp"]
+
+    if not netstat_cmd:
+        return pids
+
     res = subprocess.run(
-        ["netstat", "-ano", "-p", "tcp"],
+        netstat_cmd,
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -170,11 +235,14 @@ def _encerrar_servidores_locais() -> None:
             _log(f"Encerrado processo registrado de {label} (PID {pid}).")
 
     # Garante limpeza também de servidores iniciados manualmente nas portas 5173 e 8001.
-    pids_portas = (
-        _pids_por_porta_windows(LOCAL_APP_PORTS)
-        if os.name == "nt"
-        else _pids_por_porta_posix(LOCAL_APP_PORTS)
-    )
+    if os.name == "nt":
+        pids_portas = _pids_por_porta_windows(LOCAL_APP_PORTS)
+    elif _is_wsl():
+        pids_portas = _pids_por_porta_posix(LOCAL_APP_PORTS) | _pids_por_porta_windows(
+            LOCAL_APP_PORTS
+        )
+    else:
+        pids_portas = _pids_por_porta_posix(LOCAL_APP_PORTS)
     for pid in sorted(pids_portas):
         if _encerrar_pid(pid):
             _log(f"Encerrado processo escutando em porta local (PID {pid}).")

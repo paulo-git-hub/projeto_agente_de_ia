@@ -9,9 +9,13 @@ utilizando apenas a biblioteca padrão do Python 3.
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import os
+import platform
 import shutil
+import signal
+import socket
 import subprocess
 import sys
 import time
@@ -46,6 +50,164 @@ def _erro(msg: str) -> None:
     print(f"[start-system] ERRO: {msg}", file=sys.stderr, flush=True)
 
 
+@functools.lru_cache(maxsize=1)
+def _is_wsl() -> bool:
+    if os.name == "nt":
+        return False
+    if "microsoft" in platform.release().lower():
+        return True
+    try:
+        return "microsoft" in Path("/proc/version").read_text(
+            encoding="utf-8", errors="ignore"
+        ).lower()
+    except OSError:
+        return False
+
+
+@functools.lru_cache(maxsize=None)
+def _bin_windows_no_wsl(nome_exe: str) -> str | None:
+    if not _is_wsl():
+        return None
+    for pasta in (Path("/mnt/c/Windows/System32"), Path("/mnt/c/WINDOWS/system32")):
+        candidato = pasta / nome_exe
+        if candidato.exists():
+            return str(candidato)
+    return shutil.which(nome_exe)
+
+
+def _pids_windows_na_porta(porta: int) -> set[int]:
+    pids: set[int] = set()
+    netstat_cmd: list[str] | None = None
+    if os.name == "nt":
+        netstat_cmd = ["netstat", "-ano", "-p", "tcp"]
+    elif _is_wsl():
+        netstat_exe = _bin_windows_no_wsl("netstat.exe")
+        if netstat_exe:
+            netstat_cmd = [netstat_exe, "-ano", "-p", "tcp"]
+        else:
+            cmd_exe = _bin_windows_no_wsl("cmd.exe")
+            if cmd_exe:
+                netstat_cmd = [cmd_exe, "/c", "netstat", "-ano", "-p", "tcp"]
+
+    if not netstat_cmd:
+        return pids
+
+    res = subprocess.run(
+        netstat_cmd,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    meu_pid = os.getpid()
+    sufixo_porta = f":{porta}"
+    for linha in res.stdout.splitlines():
+        partes = linha.split()
+        if len(partes) < 5 or partes[0].upper() != "TCP":
+            continue
+        endereco_local = partes[1]
+        estado = partes[3].upper()
+        if estado not in {"LISTENING", "ESCUTANDO", "LISTEN"}:
+            continue
+        if endereco_local.endswith(sufixo_porta):
+            try:
+                pid = int(partes[4])
+            except ValueError:
+                continue
+            if pid > 0 and (os.name != "nt" or pid != meu_pid):
+                pids.add(pid)
+    return pids
+
+
+def _porta_aberta(porta: int, host: str = "127.0.0.1") -> bool:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.settimeout(0.4)
+        if sock.connect_ex((host, porta)) == 0:
+            return True
+    if _is_wsl():
+        return bool(_pids_windows_na_porta(porta))
+    return False
+
+
+def _liberar_porta(porta: int) -> None:
+    """Encerra processos escutando na porta no Windows, WSL ou Linux/macOS."""
+    pids_encerrados: set[int] = set()
+    meu_pid = os.getpid()
+
+    # 1. Ambiente nativo Linux / macOS / WSL (apenas sockets em LISTEN)
+    if os.name != "nt":
+        lsof_bin = shutil.which("lsof")
+        if lsof_bin:
+            res = subprocess.run(
+                [lsof_bin, "-ti", f"tcp:{porta}", "-sTCP:LISTEN"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            for linha in res.stdout.splitlines():
+                if linha.strip().isdigit():
+                    pid = int(linha.strip())
+                    if pid > 0 and pid != meu_pid:
+                        try:
+                            os.kill(pid, signal.SIGKILL)
+                            pids_encerrados.add(pid)
+                        except OSError:
+                            pass
+        elif shutil.which("fuser"):
+            fuser_bin = shutil.which("fuser")
+            assert fuser_bin is not None
+            res = subprocess.run(
+                [fuser_bin, f"{porta}/tcp"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            for token in (res.stdout + " " + res.stderr).split():
+                if token.isdigit():
+                    pid = int(token)
+                    if pid > 0 and pid != meu_pid:
+                        try:
+                            os.kill(pid, signal.SIGKILL)
+                            pids_encerrados.add(pid)
+                        except OSError:
+                            pass
+
+    # 2. Ambiente Windows nativo ou processos Windows chamados a partir do WSL
+    taskkill_prefix: list[str] | None = None
+    if os.name == "nt":
+        taskkill_prefix = ["taskkill"]
+    elif _is_wsl():
+        taskkill_exe = _bin_windows_no_wsl("taskkill.exe")
+        if taskkill_exe:
+            taskkill_prefix = [taskkill_exe]
+        else:
+            cmd_exe = _bin_windows_no_wsl("cmd.exe")
+            if cmd_exe:
+                taskkill_prefix = [cmd_exe, "/c", "taskkill"]
+
+    if taskkill_prefix:
+        for pid in sorted(_pids_windows_na_porta(porta)):
+            if pid not in pids_encerrados:
+                kill_res = subprocess.run(
+                    taskkill_prefix + ["/PID", str(pid), "/T", "/F"],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    check=False,
+                )
+                if kill_res.returncode == 0:
+                    pids_encerrados.add(pid)
+
+    if pids_encerrados:
+        _log(
+            f"Porta {porta} liberada (processos encerrados: "
+            f"{', '.join(map(str, sorted(pids_encerrados)))})."
+        )
+        prazo = time.monotonic() + 3.0
+        while time.monotonic() < prazo and _porta_aberta(porta):
+            time.sleep(0.2)
+
+
 def _exigir_binario(nome: str, dica: str) -> str:
     caminho = shutil.which(nome)
     if not caminho:
@@ -53,13 +215,39 @@ def _exigir_binario(nome: str, dica: str) -> str:
     return caminho
 
 
-def _http_ok(url: str, timeout: float = 2.0) -> bool:
+def _http_ok(url: str, timeout: float = 4.0) -> bool:
     req = urllib.request.Request(url, method="GET")
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return 200 <= resp.status < 400
+            if 200 <= resp.status < 400:
+                return True
     except (urllib.error.URLError, TimeoutError, OSError):
-        return False
+        pass
+
+    if _is_wsl():
+        curl_exe = _bin_windows_no_wsl("curl.exe")
+        if curl_exe:
+            max_time = str(max(1, int(round(timeout))))
+            res = subprocess.run(
+                [
+                    curl_exe,
+                    "-s",
+                    "-o",
+                    "NUL",
+                    "-w",
+                    "%{http_code}",
+                    "--max-time",
+                    max_time,
+                    url,
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            codigo = res.stdout.strip()
+            if codigo.isdigit() and 200 <= int(codigo) < 400:
+                return True
+    return False
 
 
 def _ler_final_log(log_file: Path, linhas: int = 25) -> str:
@@ -86,7 +274,7 @@ def _aguardar_http(
             raise RuntimeError(
                 f"{nome_servico} encerrou inesperadamente (código {proc.returncode}).\n{detalhe}"
             )
-        if _http_ok(url, timeout=2.0):
+        if _http_ok(url, timeout=4.0):
             return
         time.sleep(1.0)
 
@@ -107,6 +295,7 @@ def _iniciar_background(
             "stdin": subprocess.DEVNULL,
             "stdout": log_fh,
             "stderr": subprocess.STDOUT,
+            "close_fds": True,
         }
         if os.name == "nt":
             kwargs["creationflags"] = (
@@ -114,7 +303,6 @@ def _iniciar_background(
             )
         else:
             kwargs["start_new_session"] = True
-            kwargs["close_fds"] = True
 
         return subprocess.Popen(cmd, **kwargs)
     finally:
@@ -122,10 +310,12 @@ def _iniciar_background(
 
 
 def _localizar_python_venv() -> Path | None:
-    candidatos = [
-        SAAS_AGENT_DIR / ".venv" / "Scripts" / "python.exe",
-        SAAS_AGENT_DIR / ".venv" / "bin" / "python",
-    ]
+    if os.name == "nt":
+        candidatos = [SAAS_AGENT_DIR / ".venv" / "Scripts" / "python.exe"]
+    else:
+        candidatos = [SAAS_AGENT_DIR / ".venv" / "bin" / "python"]
+        if _is_wsl():
+            candidatos.append(SAAS_AGENT_DIR / ".venv" / "Scripts" / "python.exe")
     for candidato in candidatos:
         if candidato.exists():
             return candidato
@@ -161,9 +351,7 @@ def _subir_docker(reset_db: bool) -> None:
 
 
 def _subir_agente(skip_install: bool) -> int | None:
-    if _http_ok(AGENT_HEALTH_URL, timeout=1.5):
-        _log("API do Agente (:8001) já está em execução.")
-        return None
+    _liberar_porta(8001)
 
     env_file = SAAS_AGENT_DIR / ".env"
     if not env_file.exists():
@@ -179,9 +367,11 @@ def _subir_agente(skip_install: bool) -> int | None:
                 "Ambiente virtual 'saas-agent/.venv' não encontrado (--skip-install ativo). "
                 "Execute 'cd saas-agent && uv sync' antes de iniciar."
             )
-        uv_bin = _exigir_binario(
-            "uv", "Instale o 'uv' ou crie a .venv em saas-agent antes de prosseguir."
-        )
+        uv_bin = shutil.which("uv") or _bin_windows_no_wsl("uv.exe")
+        if not uv_bin:
+            uv_bin = _exigir_binario(
+                "uv", "Instale o 'uv' ou crie a .venv em saas-agent antes de prosseguir."
+            )
         _executar_sync([uv_bin, "sync"], SAAS_AGENT_DIR, "Instalando dependências do saas-agent via uv")
         venv_python = _localizar_python_venv()
         if venv_python is None:
@@ -210,14 +400,17 @@ def _subir_agente(skip_install: bool) -> int | None:
         proc=proc,
         log_file=log_agent,
     )
-    _log(f"API do Agente ativa (PID {proc.pid}) em http://localhost:8001")
-    return proc.pid
+    pid_efetivo = proc.pid
+    if _is_wsl() and venv_python.suffix.lower() == ".exe":
+        pids_win = _pids_windows_na_porta(8001)
+        if pids_win:
+            pid_efetivo = next(iter(sorted(pids_win)))
+    _log(f"API do Agente ativa (PID {pid_efetivo}) em http://localhost:8001")
+    return pid_efetivo
 
 
 def _subir_web(skip_install: bool) -> int | None:
-    if _http_ok(WEB_URL, timeout=1.5):
-        _log("Interface Web React + Vite (:5173) já está em execução.")
-        return None
+    _liberar_porta(5173)
 
     node_modules = SAAS_WEB_DIR / "node_modules"
     if not node_modules.exists():
@@ -226,16 +419,25 @@ def _subir_web(skip_install: bool) -> int | None:
                 "Dependências 'saas-web/node_modules' não encontradas (--skip-install ativo). "
                 "Execute 'cd saas-web && npm install' antes de iniciar."
             )
-        npm_bin = _exigir_binario("npm", "Instale o Node.js 20+ e npm.")
-        _executar_sync([npm_bin, "install"], SAAS_WEB_DIR, "Instalando dependências do saas-web via npm")
+        cmd_exe = _bin_windows_no_wsl("cmd.exe") if _is_wsl() else None
+        if _is_wsl() and shutil.which("node") is None and cmd_exe:
+            install_cmd = [cmd_exe, "/c", "npm", "install"]
+        else:
+            npm_bin = _exigir_binario("npm", "Instale o Node.js 20+ e npm.")
+            install_cmd = [npm_bin, "install"]
+        _executar_sync(install_cmd, SAAS_WEB_DIR, "Instalando dependências do saas-web via npm")
 
-    node_bin = shutil.which("node")
+    node_bin = shutil.which("node") or _bin_windows_no_wsl("node.exe")
     vite_js = SAAS_WEB_DIR / "node_modules" / "vite" / "bin" / "vite.js"
     if node_bin and vite_js.exists():
-        cmd = [node_bin, str(vite_js), "--host", "127.0.0.1", "--port", "5173"]
+        cmd = [node_bin, "node_modules/vite/bin/vite.js", "--host", "127.0.0.1", "--port", "5173"]
     else:
-        npm_bin = _exigir_binario("npm", "Instale o Node.js 20+ e npm.")
-        cmd = [npm_bin, "run", "dev", "--", "--host", "127.0.0.1", "--port", "5173"]
+        cmd_exe = _bin_windows_no_wsl("cmd.exe") if _is_wsl() else None
+        if _is_wsl() and cmd_exe:
+            cmd = [cmd_exe, "/c", "npm", "run", "dev", "--", "--host", "127.0.0.1", "--port", "5173"]
+        else:
+            npm_bin = _exigir_binario("npm", "Instale o Node.js 20+ e npm.")
+            cmd = [npm_bin, "run", "dev", "--", "--host", "127.0.0.1", "--port", "5173"]
 
     log_web = RUNTIME_DIR / "saas-web.log"
     _log("Iniciando Interface Web React + Vite em segundo plano (http://127.0.0.1:5173)...")
@@ -247,8 +449,13 @@ def _subir_web(skip_install: bool) -> int | None:
         proc=proc,
         log_file=log_web,
     )
-    _log(f"Interface Web ativa (PID {proc.pid}) em http://localhost:5173")
-    return proc.pid
+    pid_efetivo = proc.pid
+    if _is_wsl() and cmd[0].lower().endswith(".exe"):
+        pids_win = _pids_windows_na_porta(5173)
+        if pids_win:
+            pid_efetivo = next(iter(sorted(pids_win)))
+    _log(f"Interface Web ativa (PID {pid_efetivo}) em http://localhost:5173")
+    return pid_efetivo
 
 
 def _registrar_pids(agent_pid: int | None, web_pid: int | None) -> None:
